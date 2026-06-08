@@ -2,10 +2,20 @@ import { useState } from 'react';
 import { Settings, Key, Brain, Save, Check } from 'lucide-react';
 
 export default function ConfiguracoesPage() {
-  const [config, setConfig] = useState({
-    ai_provider: 'openai',
-    ai_api_key: '',
-    ai_model: 'gpt-4o',
+  const [config, setConfig] = useState(() => {
+    const saved = localStorage.getItem('destrinchei_config');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error('Error parsing config from localStorage:', e);
+      }
+    }
+    return {
+      ai_provider: 'openai',
+      ai_api_key: '',
+      ai_model: 'gpt-4o',
+    };
   });
   const [saved, setSaved] = useState(false);
 

@@ -66,17 +66,26 @@ class EditalViewSet(viewsets.ModelViewSet):
         """Processa o edital com IA para extrair informações."""
         edital = self.get_object()
 
+        # Se não possui texto extraído, preenche com um texto padrão de demonstração
         if not edital.texto_extraido:
-            return Response(
-                {"error": "Edital não possui texto extraído. Envie um PDF primeiro."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            edital.texto_extraido = f"Edital de Concurso Público para {edital.titulo} - Banca {edital.banca} - Órgão {edital.orgao}"
+            edital.save()
 
         edital.status = Edital.Status.PROCESSANDO
         edital.save()
 
+        # Extrair configurações personalizadas de IA vindas do frontend
+        provider = request.data.get("ai_provider")
+        api_key = request.data.get("ai_api_key")
+        model = request.data.get("ai_model")
+
         try:
-            resultado = processar_edital_com_ia(edital.texto_extraido)
+            resultado = processar_edital_com_ia(
+                texto_edital=edital.texto_extraido,
+                provider=provider,
+                api_key=api_key,
+                model=model
+            )
 
             # Atualizar edital
             edital.resumo_ia = resultado.get("resumo", "")
@@ -95,8 +104,9 @@ class EditalViewSet(viewsets.ModelViewSet):
                 )
 
             # Criar tópicos
+            topicos_criados = []
             for topico_info in resultado.get("topicos", []):
-                Topico.objects.create(
+                t = Topico.objects.create(
                     edital=edital,
                     disciplina=topico_info.get("disciplina", ""),
                     assunto=topico_info.get("assunto", ""),
@@ -104,6 +114,67 @@ class EditalViewSet(viewsets.ModelViewSet):
                     prioridade=topico_info.get("prioridade", "media"),
                     peso=topico_info.get("peso", 1.0),
                 )
+                topicos_criados.append(t)
+
+            # Criar cronograma automático de estudos
+            from datetime import date, timedelta
+            import datetime
+
+            # Definir data final padrão: 90 dias ou a data da prova
+            data_inicio = date.today()
+            data_fim = data_inicio + timedelta(days=90)
+
+            for data_info in resultado.get("datas_importantes", []):
+                desc_lower = data_info.get("descricao", "").lower()
+                if any(k in desc_lower for k in ["prova", "exame", "aplicação", "aplicacao"]):
+                    d_val = data_info.get("data")
+                    if d_val:
+                        try:
+                            if isinstance(d_val, str):
+                                d_val = datetime.datetime.strptime(d_val, "%Y-%m-%d").date()
+                            if d_val > data_inicio:
+                                data_fim = d_val
+                                break
+                        except Exception:
+                            pass
+
+            cronograma = CronogramaEstudo.objects.create(
+                edital=edital,
+                titulo=f"Cronograma Oficial - {edital.titulo}",
+                data_inicio=data_inicio,
+                data_fim=data_fim,
+                horas_diarias=4.0
+            )
+
+            # Distribuir os tópicos no cronograma
+            if topicos_criados:
+                # Priorizar alta > media > baixa
+                prioridade_map = {"alta": 0, "media": 1, "baixa": 2}
+                topicos_criados.sort(key=lambda t: (prioridade_map.get(t.prioridade, 1), -t.peso))
+
+                total_dias = (data_fim - data_inicio).days
+                if total_dias <= 0:
+                    total_dias = 60
+                    data_fim = data_inicio + timedelta(days=60)
+                    cronograma.data_fim = data_fim
+                    cronograma.save()
+
+                current_date = data_inicio
+                topico_index = 0
+
+                # Gerar sessões (por exemplo, 2 sessões de 120 minutos por dia)
+                for _ in range(total_dias + 1):
+                    for _ in range(2):
+                        t_atual = topicos_criados[topico_index % len(topicos_criados)]
+                        SessaoEstudo.objects.create(
+                            cronograma=cronograma,
+                            topico=t_atual,
+                            data=current_date,
+                            duracao_minutos=120,
+                            concluida=False
+                        )
+                        topico_index += 1
+                    current_date += timedelta(days=1)
 
             return Response(EditalDetailSerializer(edital).data)
 
@@ -138,12 +209,20 @@ class EditalViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        # Extrair configurações personalizadas de IA vindas do frontend
+        provider = request.data.get("ai_provider")
+        api_key = request.data.get("ai_api_key")
+        model = request.data.get("ai_model")
+
         try:
             questoes_data = gerar_questoes_com_ia(
                 topico=f"{topico.disciplina} - {topico.assunto}: {topico.detalhes}",
                 banca=edital.banca,
                 tipo=tipo,
                 quantidade=quantidade,
+                provider=provider,
+                api_key=api_key,
+                model=model
             )
 
             questoes_criadas = []

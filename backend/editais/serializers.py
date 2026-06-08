@@ -30,6 +30,7 @@ class TopicoSerializer(serializers.ModelSerializer):
 
 class SessaoEstudoSerializer(serializers.ModelSerializer):
     topico_nome = serializers.CharField(source="topico.assunto", read_only=True)
+    topico_disciplina = serializers.CharField(source="topico.disciplina", read_only=True)
 
     class Meta:
         model = SessaoEstudo

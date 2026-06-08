@@ -57,6 +57,7 @@ export interface SessaoEstudo {
   cronograma: string;
   topico: string;
   topico_nome: string;
+  topico_disciplina?: string;
   data: string;
   duracao_minutos: number;
   concluida: boolean;

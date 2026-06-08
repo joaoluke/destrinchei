@@ -75,7 +75,16 @@ export default function EditaisPage() {
   const handleProcessar = async (id: string) => {
     setProcessing(id);
     try {
-      await api.post(`/editais/${id}/processar/`);
+      const savedConfig = localStorage.getItem('destrinchei_config');
+      let aiConfig = {};
+      if (savedConfig) {
+        try {
+          aiConfig = JSON.parse(savedConfig);
+        } catch (e) {
+          console.error('Error parsing config:', e);
+        }
+      }
+      await api.post(`/editais/${id}/processar/`, aiConfig);
       loadEditais();
     } catch (err) {
       console.error('Erro ao processar:', err);
