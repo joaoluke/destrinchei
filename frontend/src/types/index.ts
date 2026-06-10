@@ -62,6 +62,8 @@ export interface SessaoEstudo {
   duracao_minutos: number;
   concluida: boolean;
   anotacoes: string;
+  resumo: string;
+  questoes_resolvidas: number;
   criado_em: string;
 }
 

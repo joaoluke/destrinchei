@@ -4,9 +4,11 @@ from . import views
 
 router = DefaultRouter()
 router.register(r"editais", views.EditalViewSet, basename="edital")
+router.register(r"topicos", views.TopicoViewSet, basename="topico")
 router.register(r"questoes", views.QuestaoViewSet, basename="questao")
 router.register(r"cronogramas", views.CronogramaViewSet, basename="cronograma")
 router.register(r"sessoes", views.SessaoEstudoViewSet, basename="sessao")
+router.register(r"datas-importantes", views.DataImportanteViewSet, basename="data-importante")
 
 urlpatterns = [
     path("", include(router.urls)),

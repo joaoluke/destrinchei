@@ -2,7 +2,7 @@ import logging
 from rest_framework import viewsets, status
 from rest_framework.decorators import action, api_view
 from rest_framework.response import Response
-from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 from PyPDF2 import PdfReader
 
 from .models import (
@@ -31,7 +31,7 @@ class EditalViewSet(viewsets.ModelViewSet):
     """ViewSet para CRUD de editais."""
 
     queryset = Edital.objects.all()
-    parser_classes = [MultiPartParser, FormParser]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -256,16 +256,30 @@ class TopicoViewSet(viewsets.ModelViewSet):
     serializer_class = TopicoSerializer
 
     def get_queryset(self):
+        queryset = Topico.objects.all()
+        # Filtro de rota aninhada
         edital_id = self.kwargs.get("edital_pk")
         if edital_id:
-            return Topico.objects.filter(edital_id=edital_id)
-        return Topico.objects.all()
+            return queryset.filter(edital_id=edital_id)
+        
+        # Filtro por query parameter (ex: ?edital_pk=... ou ?edital=...)
+        edital_query = self.request.query_params.get("edital_pk") or self.request.query_params.get("edital")
+        if edital_query:
+            queryset = queryset.filter(edital_id=edital_query)
+            
+        return queryset
 
 
 class QuestaoViewSet(viewsets.ModelViewSet):
     """ViewSet para questões."""
     serializer_class = QuestaoSerializer
-    queryset = Questao.objects.all()
+
+    def get_queryset(self):
+        queryset = Questao.objects.all()
+        topico_id = self.request.query_params.get("topico")
+        if topico_id:
+            queryset = queryset.filter(topico_id=topico_id)
+        return queryset
 
     @action(detail=True, methods=["post"])
     def responder(self, request, pk=None):
@@ -294,6 +308,107 @@ class SessaoEstudoViewSet(viewsets.ModelViewSet):
     """ViewSet para sessões de estudo."""
     serializer_class = SessaoEstudoSerializer
     queryset = SessaoEstudo.objects.all()
+
+
+def sincronizar_datas_cronograma(edital):
+    from datetime import date, timedelta
+    import datetime
+    
+    # 1. Buscar ou criar o cronograma
+    cronograma = edital.cronogramas.first()
+    if not cronograma:
+        cronograma = CronogramaEstudo.objects.create(
+            edital=edital,
+            titulo=f"Cronograma Oficial - {edital.titulo}",
+            data_inicio=date.today(),
+            data_fim=date.today() + timedelta(days=90),
+            horas_diarias=4.0
+        )
+    
+    # 2. Buscar a data da prova
+    data_inicio = cronograma.data_inicio
+    data_fim = data_inicio + timedelta(days=90)
+    
+    for data_info in edital.datas_importantes.all():
+        desc_lower = data_info.descricao.lower()
+        if any(k in desc_lower for k in ["prova", "exame", "aplicação", "aplicacao"]):
+            if data_info.data:
+                data_fim = data_info.data
+                break
+                
+    if data_fim <= data_inicio:
+        data_fim = data_inicio + timedelta(days=60)
+        
+    cronograma.data_fim = data_fim
+    cronograma.save()
+    
+    # 3. Redistribuir sessões futuras
+    topicos = list(edital.topicos.all())
+    if not topicos:
+        return
+        
+    # Ordenar tópicos por prioridade (alta > media > baixa) e peso
+    prioridade_map = {"alta": 0, "media": 1, "baixa": 2}
+    topicos.sort(key=lambda t: (prioridade_map.get(t.prioridade, 1), -t.peso))
+    
+    hoje = date.today()
+    
+    # Deletar sessões futuras não concluídas
+    SessaoEstudo.objects.filter(
+        cronograma=cronograma,
+        data__gte=hoje,
+        concluida=False
+    ).delete()
+    
+    # Determinar a partir de qual data gerar
+    data_geracao = max(hoje, data_inicio)
+    
+    total_dias = (data_fim - data_geracao).days
+    if total_dias >= 0:
+        current_date = data_geracao
+        topico_index = 0
+        
+        # Gerar sessões para os dias restantes
+        for _ in range(total_dias + 1):
+            sessoes_existentes = SessaoEstudo.objects.filter(cronograma=cronograma, data=current_date).count()
+            if sessoes_existentes < 2:
+                for _ in range(2 - sessoes_existentes):
+                    t_atual = topicos[topico_index % len(topicos)]
+                    SessaoEstudo.objects.create(
+                        cronograma=cronograma,
+                        topico=t_atual,
+                        data=current_date,
+                        duracao_minutos=120,
+                        concluida=False
+                    )
+                    topico_index += 1
+            current_date += timedelta(days=1)
+
+
+class DataImportanteViewSet(viewsets.ModelViewSet):
+    """ViewSet para datas importantes."""
+    serializer_class = DataImportanteSerializer
+    queryset = DataImportante.objects.all()
+
+    def get_queryset(self):
+        queryset = DataImportante.objects.all()
+        edital_id = self.request.query_params.get("edital") or self.request.query_params.get("edital_pk")
+        if edital_id:
+            queryset = queryset.filter(edital_id=edital_id)
+        return queryset
+
+    def perform_create(self, serializer):
+        instance = serializer.save()
+        sincronizar_datas_cronograma(instance.edital)
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        sincronizar_datas_cronograma(instance.edital)
+
+    def perform_destroy(self, instance):
+        edital = instance.edital
+        instance.delete()
+        sincronizar_datas_cronograma(edital)
 
 
 @api_view(["GET"])

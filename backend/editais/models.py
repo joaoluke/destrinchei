@@ -122,6 +122,8 @@ class SessaoEstudo(models.Model):
     duracao_minutos = models.IntegerField(default=60)
     concluida = models.BooleanField(default=False)
     anotacoes = models.TextField(blank=True)
+    resumo = models.TextField(blank=True)
+    questoes_resolvidas = models.IntegerField(default=0)
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
