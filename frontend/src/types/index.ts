@@ -36,6 +36,7 @@ export interface Topico {
   peso: number;
   estudado: boolean;
   porcentagem_concluida: number;
+  detalhes_concluidos: string[];
   total_questoes?: number;
   criado_em: string;
 }
@@ -80,6 +81,33 @@ export interface Questao {
   respondida: boolean;
   acertou: boolean | null;
   criado_em: string;
+}
+
+export interface QuestaoExterna {
+  id: string;
+  fonte: string;
+  url_fonte: string;
+  questao_id_externo: string;
+  banca: string;
+  disciplina: string;
+  cargo: string;
+  concurso: string;
+  ano: number | null;
+  tipo: 'multipla_escolha' | 'certo_errado';
+  enunciado: string;
+  alternativas: string[];
+  gabarito: string;
+  explicacao: string;
+  respondida: boolean;
+  acertou: boolean | null;
+  status_scraping: 'pendente' | 'concluido' | 'erro';
+  criado_em: string;
+}
+
+export interface ScrapingFiltros {
+  discipline_ids: number[];
+  examining_board_ids: number[];
+  job_ids: number[];
 }
 
 export interface DashboardStats {

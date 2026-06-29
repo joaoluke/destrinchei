@@ -10,6 +10,7 @@ import {
   ChevronDown,
   BookMarked,
   AlertCircle,
+  Database,
 } from 'lucide-react';
 import { useEdital } from '../context/EditalContext';
 
@@ -20,6 +21,7 @@ const navItems = [
   { to: '/topicos', icon: BookOpen, label: 'Tópicos de Estudo' },
   { to: '/cronograma', icon: CalendarDays, label: 'Cronograma' },
   { to: '/questoes', icon: HelpCircle, label: 'Questões' },
+  { to: '/banco-questoes', icon: Database, label: 'Banco Externo' },
 ];
 
 export default function Sidebar() {

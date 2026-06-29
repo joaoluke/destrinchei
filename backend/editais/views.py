@@ -12,6 +12,7 @@ from .models import (
     CronogramaEstudo,
     SessaoEstudo,
     Questao,
+    QuestaoExterna,
 )
 from .serializers import (
     EditalListSerializer,
@@ -20,6 +21,7 @@ from .serializers import (
     CronogramaEstudoSerializer,
     SessaoEstudoSerializer,
     QuestaoSerializer,
+    QuestaoExternaSerializer,
     DataImportanteSerializer,
 )
 from .ai_service import processar_edital_com_ia, gerar_questoes_com_ia
@@ -409,6 +411,149 @@ class DataImportanteViewSet(viewsets.ModelViewSet):
         edital = instance.edital
         instance.delete()
         sincronizar_datas_cronograma(edital)
+
+
+class QuestaoExternaViewSet(viewsets.ModelViewSet):
+    """ViewSet para questões externas (raspadas do QConcursos)."""
+
+    serializer_class = QuestaoExternaSerializer
+
+    def get_queryset(self):
+        qs = QuestaoExterna.objects.all()
+        banca = self.request.query_params.get("banca")
+        disciplina = self.request.query_params.get("disciplina")
+        cargo = self.request.query_params.get("cargo")
+        ano = self.request.query_params.get("ano")
+        respondida = self.request.query_params.get("respondida")
+
+        if banca:
+            qs = qs.filter(banca__icontains=banca)
+        if disciplina:
+            qs = qs.filter(disciplina__icontains=disciplina)
+        if cargo:
+            qs = qs.filter(cargo__icontains=cargo)
+        if ano:
+            qs = qs.filter(ano=ano)
+        if respondida is not None:
+            qs = qs.filter(respondida=respondida.lower() == "true")
+        return qs
+
+    @action(detail=True, methods=["post"])
+    def responder(self, request, pk=None):
+        """Registra resposta do usuário para uma questão externa."""
+        questao = self.get_object()
+        resposta = request.data.get("resposta", "").strip().upper()
+
+        questao.respondida = True
+        questao.acertou = (
+            resposta == questao.gabarito.strip().upper() if questao.gabarito else None
+        )
+        questao.save()
+
+        return Response({
+            "acertou": questao.acertou,
+            "gabarito": questao.gabarito,
+        })
+
+
+@api_view(["POST"])
+def disparar_scraping(request):
+    """
+    Dispara scraping de questões do QConcursos como tarefa Celery.
+
+    Body:
+        {
+          "filtros": {
+            "discipline_ids": [9],
+            "examining_board_ids": [61, 73],
+            "job_ids": [840, 8064, 9154]
+          },
+          "max_paginas": 5,
+          "cargo": "Guarda Civil Municipal",
+          "ano": null,
+          "email": "...",    // opcional, usa QCONCURSOS_EMAIL do .env
+          "senha": "..."     // opcional, usa QCONCURSOS_SENHA do .env
+        }
+    """
+    from .tasks import tarefa_raspar_questoes
+
+    filtros = request.data.get("filtros", {
+        "discipline_ids": [9],
+        "examining_board_ids": [61, 73],
+        "job_ids": [840, 8064, 9154],
+    })
+    max_paginas = int(request.data.get("max_paginas", 5))
+    cargo = request.data.get("cargo", "Guarda Civil Municipal")
+    ano = request.data.get("ano")
+    email = request.data.get("email")
+    senha = request.data.get("senha")
+
+    try:
+        task = tarefa_raspar_questoes.delay(
+            filtros=filtros,
+            max_paginas=max_paginas,
+            cargo=cargo,
+            ano=ano,
+            email=email,
+            senha=senha,
+        )
+        return Response({
+            "task_id": task.id,
+            "status": "enfileirado",
+            "message": f"Scraping iniciado. Acompanhe pelo task_id: {task.id}",
+        }, status=status.HTTP_202_ACCEPTED)
+    except Exception as e:
+        logger.error(f"Erro ao disparar scraping: {e}")
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(["GET"])
+def status_scraping(request, task_id):
+    """Retorna o status de uma tarefa de scraping pelo Celery task_id."""
+    from celery.result import AsyncResult
+    result = AsyncResult(task_id)
+
+    data = {
+        "task_id": task_id,
+        "status": result.status,
+    }
+    if result.successful():
+        data["resultado"] = result.result
+    elif result.failed():
+        data["erro"] = str(result.result)
+
+    return Response(data)
+
+
+@api_view(["GET"])
+def stats_questoes_externas(request):
+    """Estatísticas das questões externas por banca e disciplina."""
+    from django.db.models import Count
+
+    por_banca = (
+        QuestaoExterna.objects
+        .values("banca")
+        .annotate(total=Count("id"))
+        .order_by("-total")
+    )
+    por_disciplina = (
+        QuestaoExterna.objects
+        .values("disciplina")
+        .annotate(total=Count("id"))
+        .order_by("-total")
+    )
+    total = QuestaoExterna.objects.count()
+    respondidas = QuestaoExterna.objects.filter(respondida=True).count()
+    acertadas = QuestaoExterna.objects.filter(acertou=True).count()
+
+    return Response({
+        "total": total,
+        "respondidas": respondidas,
+        "acertadas": acertadas,
+        "taxa_acerto": round(acertadas / respondidas * 100, 1) if respondidas else 0,
+        "por_banca": list(por_banca),
+        "por_disciplina": list(por_disciplina),
+    })
 
 
 @api_view(["GET"])

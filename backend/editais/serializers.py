@@ -6,6 +6,7 @@ from .models import (
     CronogramaEstudo,
     SessaoEstudo,
     Questao,
+    QuestaoExterna,
 )
 
 
@@ -60,6 +61,13 @@ class QuestaoSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Questao
+        fields = "__all__"
+        read_only_fields = ["id", "criado_em"]
+
+
+class QuestaoExternaSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = QuestaoExterna
         fields = "__all__"
         read_only_fields = ["id", "criado_em"]
 

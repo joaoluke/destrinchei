@@ -7,6 +7,7 @@ import EditalAtualPage from './pages/EditalAtualPage';
 import TopicosPage from './pages/TopicosPage';
 import CronogramaPage from './pages/CronogramaPage';
 import QuestoesPage from './pages/QuestoesPage';
+import BancoQuestoesPage from './pages/BancoQuestoesPage';
 import ConfiguracoesPage from './pages/ConfiguracoesPage';
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
             <Route path="/topicos" element={<TopicosPage />} />
             <Route path="/cronograma" element={<CronogramaPage />} />
             <Route path="/questoes" element={<QuestoesPage />} />
+            <Route path="/banco-questoes" element={<BancoQuestoesPage />} />
             <Route path="/configuracoes" element={<ConfiguracoesPage />} />
           </Routes>
         </main>

@@ -75,6 +75,7 @@ class Topico(models.Model):
     peso = models.FloatField(default=1.0, help_text="Peso da disciplina na prova")
     estudado = models.BooleanField(default=False)
     porcentagem_concluida = models.FloatField(default=0.0)
+    detalhes_concluidos = models.JSONField(default=list, blank=True)
     criado_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -133,6 +134,53 @@ class SessaoEstudo(models.Model):
 
     def __str__(self):
         return f"{self.topico.assunto} - {self.data}"
+
+
+class QuestaoExterna(models.Model):
+    """Questões raspadas de sites externos (ex: QConcursos)."""
+
+    class Tipo(models.TextChoices):
+        MULTIPLA_ESCOLHA = "multipla_escolha", "Múltipla Escolha"
+        CERTO_ERRADO = "certo_errado", "Certo/Errado"
+
+    class StatusScraping(models.TextChoices):
+        PENDENTE = "pendente", "Pendente"
+        CONCLUIDO = "concluido", "Concluído"
+        ERRO = "erro", "Erro"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    fonte = models.CharField(max_length=100, default="qconcursos")
+    url_fonte = models.URLField(max_length=1000, blank=True)
+    questao_id_externo = models.CharField(max_length=100, blank=True, help_text="ID da questão no site externo")
+
+    banca = models.CharField(max_length=200, blank=True)
+    disciplina = models.CharField(max_length=300, blank=True)
+    cargo = models.CharField(max_length=300, blank=True)
+    concurso = models.CharField(max_length=500, blank=True)
+    ano = models.IntegerField(null=True, blank=True)
+
+    tipo = models.CharField(max_length=20, choices=Tipo.choices, default=Tipo.MULTIPLA_ESCOLHA)
+    enunciado = models.TextField()
+    alternativas = models.JSONField(default=list, blank=True)
+    gabarito = models.CharField(max_length=10, blank=True)
+    explicacao = models.TextField(blank=True)
+
+    respondida = models.BooleanField(default=False)
+    acertou = models.BooleanField(null=True, blank=True)
+
+    status_scraping = models.CharField(
+        max_length=20, choices=StatusScraping.choices, default=StatusScraping.CONCLUIDO
+    )
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-criado_em"]
+        verbose_name = "Questão Externa"
+        verbose_name_plural = "Questões Externas"
+        unique_together = [("fonte", "questao_id_externo")]
+
+    def __str__(self):
+        return f"[{self.banca}] {self.enunciado[:80]}..."
 
 
 class Questao(models.Model):

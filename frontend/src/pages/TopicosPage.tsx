@@ -50,6 +50,11 @@ export default function TopicosPage() {
   const [editDisciplinaNewName, setEditDisciplinaNewName] = useState<string>('');
   const [savingDisciplina, setSavingDisciplina] = useState(false);
 
+  // Add Detalhe inline state
+  const [newDetalheTopicId, setNewDetalheTopicId] = useState<string | null>(null);
+  const [newDetalheText, setNewDetalheText] = useState<string>('');
+  const [savingNewDetalhe, setSavingNewDetalhe] = useState<boolean>(false);
+
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -114,6 +119,59 @@ export default function TopicosPage() {
       }
     } catch (err) {
       console.error('Erro ao atualizar porcentagem do tópico:', err);
+    }
+  };
+
+  const handleToggleDetalhe = async (topico: Topico, detalhe: string) => {
+    try {
+      const atuais = topico.detalhes_concluidos || [];
+      const isConcluido = atuais.includes(detalhe);
+      const novosDetalhes = isConcluido
+        ? atuais.filter(d => d !== detalhe)
+        : [...atuais, detalhe];
+        
+      await api.patch(`/topicos/${topico.id}/`, {
+        detalhes_concluidos: novosDetalhes
+      });
+
+      if (editalDetail && editalDetail.topicos) {
+        const updatedTopicos = editalDetail.topicos.map((t) =>
+          t.id === topico.id ? { ...t, detalhes_concluidos: novosDetalhes } : t
+        );
+        setEditalDetail({ ...editalDetail, topicos: updatedTopicos });
+      }
+    } catch (err) {
+      console.error('Erro ao atualizar detalhe do tópico:', err);
+    }
+  };
+
+  const handleAddDetalhe = async (topico: Topico) => {
+    if (!newDetalheText.trim()) {
+      setNewDetalheTopicId(null);
+      return;
+    }
+    
+    setSavingNewDetalhe(true);
+    try {
+      const addedText = newDetalheText.trim();
+      const newDetalhesStr = topico.detalhes ? `${topico.detalhes}\n${addedText}` : addedText;
+      
+      await api.patch(`/topicos/${topico.id}/`, {
+        detalhes: newDetalhesStr
+      });
+
+      if (editalDetail && editalDetail.topicos) {
+        const updatedTopicos = editalDetail.topicos.map((t) =>
+          t.id === topico.id ? { ...t, detalhes: newDetalhesStr } : t
+        );
+        setEditalDetail({ ...editalDetail, topicos: updatedTopicos });
+      }
+      setNewDetalheText('');
+      setNewDetalheTopicId(null);
+    } catch (err) {
+      console.error('Erro ao adicionar assunto:', err);
+    } finally {
+      setSavingNewDetalhe(false);
     }
   };
 
@@ -574,12 +632,76 @@ export default function TopicosPage() {
                               </div>
                             ) : (
                               <div className="animate-slide-in" style={{ marginTop: 'var(--spacing-md)', padding: 'var(--spacing-md)', background: 'rgba(0,0,0,0.15)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)' }}>
-                                <strong style={{ fontSize: '0.8rem', display: 'block', marginBottom: '4px', color: 'var(--color-text-secondary)' }}>
-                                  Detalhes do Conteúdo Programático:
+                                <strong style={{ fontSize: '0.8rem', display: 'block', marginBottom: '8px', color: 'var(--color-text-secondary)' }}>
+                                  Assuntos do Tópico:
                                 </strong>
-                                <p className="text-muted" style={{ fontSize: '0.85rem', lineHeight: 1.5 }}>
-                                  {topico.detalhes || 'Sem detalhes disponíveis para este tópico.'}
-                                </p>
+                                {(() => {
+                                  const detalhesList = topico.detalhes 
+                                    ? topico.detalhes.split(/[,;\n]/).map(d => d.trim()).filter(d => d) 
+                                    : [];
+                                  
+                                  return (
+                                    <>
+                                      {detalhesList.length > 0 ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                          {detalhesList.map((detalhe, idx) => {
+                                            const isChecked = (topico.detalhes_concluidos || []).includes(detalhe);
+                                            return (
+                                              <label key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', opacity: isChecked ? 0.6 : 1, transition: 'all 0.2s' }}>
+                                                <input 
+                                                  type="checkbox" 
+                                                  checked={isChecked}
+                                                  onChange={() => handleToggleDetalhe(topico, detalhe)}
+                                                  style={{ marginTop: '3px', accentColor: 'var(--color-accent-primary)' }}
+                                                />
+                                                <span style={{ fontSize: '0.88rem', textDecoration: isChecked ? 'line-through' : 'none', color: 'var(--color-text-primary)' }}>
+                                                  {detalhe}
+                                                </span>
+                                              </label>
+                                            );
+                                          })}
+                                        </div>
+                                      ) : (
+                                        <p className="text-muted" style={{ fontSize: '0.85rem', lineHeight: 1.5 }}>
+                                          Sem assuntos detalhados disponíveis para este tópico.
+                                        </p>
+                                      )}
+
+                                      {/* Add new checkbox inline form */}
+                                      {newDetalheTopicId === topico.id ? (
+                                        <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
+                                          <input
+                                            type="text"
+                                            className="form-input"
+                                            style={{ fontSize: '0.85rem', padding: '4px 8px', height: 'auto', flex: 1 }}
+                                            placeholder="Novo assunto..."
+                                            value={newDetalheText}
+                                            onChange={(e) => setNewDetalheText(e.target.value)}
+                                            autoFocus
+                                            onKeyDown={(e) => {
+                                              if (e.key === 'Enter') handleAddDetalhe(topico);
+                                              if (e.key === 'Escape') setNewDetalheTopicId(null);
+                                            }}
+                                          />
+                                          <button className="btn btn-primary btn-sm" onClick={() => handleAddDetalhe(topico)} disabled={savingNewDetalhe}>
+                                            {savingNewDetalhe ? <div className="spinner" style={{ width: '12px', height: '12px' }} /> : <Plus size={14} />}
+                                          </button>
+                                          <button className="btn btn-ghost btn-sm" onClick={() => setNewDetalheTopicId(null)}>
+                                            <X size={14} />
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <button 
+                                          className="btn btn-ghost btn-sm" 
+                                          style={{ marginTop: '12px', padding: '4px 8px', fontSize: '0.8rem', color: 'var(--color-accent-primary-light)' }}
+                                          onClick={() => { setNewDetalheTopicId(topico.id); setNewDetalheText(''); }}
+                                        >
+                                          <Plus size={14} style={{ marginRight: '4px' }} /> Adicionar novo assunto
+                                        </button>
+                                      )}
+                                    </>
+                                  );
+                                })()}
 
                                 {/* Barra de progresso slider */}
                                 <div style={{ marginTop: 'var(--spacing-md)', borderTop: '1px solid rgba(255,255,255,0.05)', paddingTop: 'var(--spacing-sm)' }}>
